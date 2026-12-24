@@ -9,6 +9,8 @@ button{font-size:16px;padding:10px 18px;margin:8px}#st{display:inline-block}</st
 <label><b>Nombre de arriba</b><input type="text" id="title" value="Sube tu GPX"></label>
 <label><input type="checkbox" id="muni" checked> Nombres de municipios y pueblos</label>
 <small id="minfo"></small>
+<label><input type="checkbox" id="aldeas" checked> Incluir aldeas y lugares pequeños</label>
+<label><input type="checkbox" id="picos" checked> Nombres de montañas</label>
 <label>Tamaño de los nombres <b></b><input type="range" id="msize" min="8" max="30" step="1" value="18" data-u=""></label>
 <label>Color de los nombres <input type="color" id="mcol" value="#ffffff"></label>
 <label><b>Subir un GPX</b><input type="file" id="gpx" accept=".gpx"></label>
@@ -87,13 +89,15 @@ const map=new maplibregl.Map({container:'map',pixelRatio:2,preserveDrawingBuffer
 style:{version:8,sources:{sat:{type:'raster',tileSize:256,maxzoom:17,tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}']},
 pnoa:{type:'raster',tileSize:256,maxzoom:19,tiles:['https://www.ign.es/wmts/pnoa-ma?service=WMTS&request=GetTile&version=1.0.0&Format=image/jpeg&layer=OI.OrthoimageCoverage&style=default&tilematrixset=GoogleMapsCompatible&TileMatrix={z}&TileRow={y}&TileCol={x}']},
 dem:{type:'raster-dem',encoding:'terrarium',tileSize:256,maxzoom:13,tiles:['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png']},
-se:{type:'geojson',data:{type:'FeatureCollection',features:[]}},all:{type:'geojson',data:line(pts)},done:{type:'geojson',data:line(pts.slice(0,2))},dot:{type:'geojson',data:{type:'Point',coordinates:pts[0]}}},
+ofm:{type:'vector',url:'https://tiles.openfreemap.org/planet'},se:{type:'geojson',data:{type:'FeatureCollection',features:[]}},all:{type:'geojson',data:line(pts)},done:{type:'geojson',data:line(pts.slice(0,2))},dot:{type:'geojson',data:{type:'Point',coordinates:pts[0]}}},
 terrain:{source:'dem',exaggeration:1.4},
 layers:[{id:'sat',type:'raster',source:'sat'},{id:'pnoa',type:'raster',source:'pnoa',layout:{visibility:'none'}},
 {id:'all',type:'line',source:'all',paint:{'line-color':'#fff','line-width':2,'line-opacity':.7}},
 {id:'case',type:'line',source:'done',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#000','line-width':9}},
 {id:'done',type:'line',source:'done',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#fc5200','line-width':5}},
 {id:'se',type:'circle',source:'se',layout:{visibility:'none'},paint:{'circle-radius':8,'circle-color':['get','c'],'circle-stroke-color':'#fff','circle-stroke-width':3}},
+{id:'ofmload',type:'circle',source:'ofm','source-layer':'place',paint:{'circle-opacity':0,'circle-radius':1}},
+{id:'ofmpeak',type:'circle',source:'ofm','source-layer':'mountain_peak',paint:{'circle-opacity':0,'circle-radius':1}},
 {id:'dot',type:'circle',source:'dot',paint:{'circle-radius':7,'circle-color':'#fc5200','circle-stroke-color':'#fff','circle-stroke-width':3}}]}});
 // rumbo suavizado
 let br,raw,cx,cy,bounds,lo,hi,up;
@@ -135,7 +139,7 @@ if($('gstyle').value==='area'){path(N-1,true);c.fillStyle='rgba(0,0,0,.55)';c.fi
 else{c.lineWidth=5;c.lineJoin='round';path(N-1);c.strokeStyle='rgba(255,255,255,.55)';c.stroke();path(cur);c.strokeStyle=col;c.stroke()}
 c.restore();if($('gmm').checked){const u={alt:' m',spd:' km/h',hr:' ppm',grd:' %'}[type];text('máx '+num(mx)+u+'  ·  mín '+num(mn)+u,W/2,y1-h-14,28)}}
 function hud(){const W=out.width,H=out.height;c.filter='brightness('+val('bri')+') saturate('+val('satu')+') contrast('+val('con')+')';c.drawImage(map.getCanvas(),0,0,W,H);c.filter='none';names();
-c.font='14px system-ui';c.textAlign='right';c.fillStyle='rgba(255,255,255,.45)';c.fillText($('base').value==='sat'?'© Esri, Maxar · Terrain Tiles · © GeoNames':'PNOA © IGN · Terrain Tiles · © GeoNames',W-10,H-8);
+c.font='14px system-ui';c.textAlign='right';c.fillStyle='rgba(255,255,255,.45)';c.fillText($('base').value==='sat'?'© Esri, Maxar · Terrain Tiles · © GeoNames · OpenMapTiles © OpenStreetMap':'PNOA © IGN · Terrain Tiles · © GeoNames · OpenMapTiles © OpenStreetMap',W-10,H-8);
 if(!$('showhud').checked)return;const k=val('size'),end=time>DUR&&END>0,tz=fit($('title').value,56*val('tsize'),W-60),ty=Math.max(tz,H*val('ty')/100);
 text($('title').value,W/2,ty,tz);let sh=0;if($('sub').value){sh=tz*.75;text($('sub').value,W/2,ty+sh,fit($('sub').value,tz*.55,W-60))}
 if($('prof').checked)graph();
@@ -153,13 +157,21 @@ const s=bounds.getSouth()-.1,n=bounds.getNorth()+.1,w=bounds.getWest()-.13,e=bou
 places=allPlaces.filter(p=>p[1]>s&&p[1]<n&&p[2]>w&&p[2]<e).map(p=>({n:p[0],ll:[p[2],p[1]]}));
 $('minfo').textContent=places.length?places.length+' nombres cargados':'No hay nombres para esta zona (solo España, Portugal, Francia y Andorra)';map.triggerRepaint()}
 catch(e){muniKey='';places=[];$('minfo').textContent='Error al leer places.json ('+e.message+') · v3'}}
-function names(){if(!$('muni').checked||!places.length)return;const W=out.width,H=out.height,z=val('msize')*2,c0=map.getCenter(),b=map.getBearing()*Math.PI/180,cl=Math.cos(c0.lat*Math.PI/180);
+const KIND={city:0,town:1,village:2,hamlet:3};
+function allNames(c0){const muni=$('muni').checked,small=$('aldeas').checked,L=[],seen=new Set(),near=p=>Math.hypot((p.ll[0]-c0.lng)*.73,p.ll[1]-c0.lat);
+const add=(n,ll,r)=>{const k=n.toLowerCase();if(!seen.has(k)){seen.add(k);L.push({n,ll,r})}};
+const query=l=>{try{return map.querySourceFeatures('ofm',{sourceLayer:l}).filter(f=>f.geometry.type==='Point'&&f.properties.name)}catch(e){return[]}};
+if($('picos').checked)for(const f of query('mountain_peak')){const e=f.properties.ele;add('▲ '+f.properties.name+(e?' '+Math.round(e)+' m':''),f.geometry.coordinates,1.5)}
+if(muni){for(const f of query('place')){const r=KIND[f.properties.class];if(r!=null&&(small||r<3))add(f.properties.name,f.geometry.coordinates,r)}
+for(const p of places)add(p.n,p.ll,2.5)}
+return L.sort((a,b)=>a.r-b.r||near(a)-near(b))}
+function names(){if(!$('muni').checked&&!$('picos').checked)return;const W=out.width,H=out.height,z=val('msize')*2,c0=map.getCenter(),b=map.getBearing()*Math.PI/180,cl=Math.cos(c0.lat*Math.PI/180);
 const D=1.5*(H/2)*40075016*cl/(512*2**map.getZoom()),back=.7*D*Math.sin(map.getPitch()*Math.PI/180)+200,boxes=[];
 c.save();c.font='bold '+z+'px system-ui';c.textAlign='center';c.lineJoin='round';c.lineWidth=z/5;c.strokeStyle='#000';c.fillStyle=$('mcol').value;
-for(const p of places){const e=(p.ll[0]-c0.lng)*111320*cl,n=(p.ll[1]-c0.lat)*110540,along=e*Math.sin(b)+n*Math.cos(b);
+for(const p of allNames(c0)){const e=(p.ll[0]-c0.lng)*111320*cl,n=(p.ll[1]-c0.lat)*110540,along=e*Math.sin(b)+n*Math.cos(b);
 if(along<-back||Math.hypot(e,n)>6*D)continue;const q=map.project(p.ll),x=q.x*2,y=q.y*2,w=c.measureText(p.n).width/2+8;
 if(x<w||x>W-w||y<z||y>H-10||boxes.some(o=>Math.abs(o[0]-x)<o[2]+w&&Math.abs(o[1]-y)<z*1.3))continue;
-boxes.push([x,y,w]);c.strokeText(p.n,x,y);c.fillText(p.n,x,y);if(boxes.length>=25)break}
+boxes.push([x,y,w]);c.strokeText(p.n,x,y);c.fillText(p.n,x,y);if(boxes.length>=35)break}
 c.restore()}
 function style(){if(!ov)return;loadMuni();const col=$('rcol').value,w=val('lw');map.setPaintProperty('done','line-color',col);map.setPaintProperty('done','line-width',w);
 map.setPaintProperty('case','line-width',w+4);map.setPaintProperty('dot','circle-color',col);map.setLayoutProperty('all','visibility',$('whole').checked?'visible':'none');
@@ -170,7 +182,7 @@ map.setLayoutProperty('se','visibility',$('se').checked?'visible':'none');END=va
 function format(){const v=val('fmt'),w=v===608?1920:1080,h=v===608?1080:v;if(out.height===h&&out.width===w)return;out.width=w;out.height=h;$('map').style.width=w/2+'px';$('map').style.height=h/2+'px';map.resize();fitOv()}
 function fitOv(){const h=out.height/2;ov=map.cameraForBounds(bounds,{padding:{top:h*.18,bottom:h*.14,left:30,right:30}});ov.zoom-=.2}
 map.on('render',()=>{if(ov)hud()});
-map.on('error',e=>{st.textContent='Error cargando el mapa: '+(e.error&&e.error.message||'')});
+map.on('error',e=>{if(e.sourceId==='ofm'){$('minfo').textContent='No se pueden cargar las aldeas ni las montañas (falla el servidor de mapas)';return}st.textContent='Error cargando el mapa: '+(e.error&&e.error.message||'')});
 const btn=[play,rec];
 map.once('load',()=>{fitOv();format();style();map.setTerrain({source:'dem',exaggeration:val('ex')});cur=frame(0);cur=frame(-IN());btn.forEach(b=>b.disabled=false);st.textContent='Listo'});
 const idle=()=>new Promise(r=>{let d=()=>{clearTimeout(to);map.off('idle',d);r()};const to=setTimeout(d,2500);map.on('idle',d);map.triggerRepaint()});
