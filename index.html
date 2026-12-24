@@ -148,11 +148,11 @@ items.forEach((v,n)=>{const r=Math.floor(n/per),inRow=Math.min(per,items.length-
 if(labs)text(v[0],x,y,32*k);text(v[1],x,y+(labs?62:28)*k,fit(v[1],52*k,w-30))})}
 let places=[],allPlaces,muniKey='';
 async function loadMuni(){if(!ov||!$('muni').checked)return;const key=bounds.toArray().join();if(key===muniKey)return;muniKey=key;$('minfo').textContent='Cargando nombres…';
-try{if(!allPlaces){const r=await fetch('places.json');if(!r.ok)throw 0;allPlaces=await r.json()}if(key!==muniKey)return;
+try{if(!allPlaces){const r=await fetch(location.protocol.startsWith('http')?'places.json':'https://sergimaciasgonzalez.github.io/flyover/places.json');if(!r.ok)throw new Error('HTTP '+r.status);allPlaces=await r.json()}if(key!==muniKey)return;
 const s=bounds.getSouth()-.1,n=bounds.getNorth()+.1,w=bounds.getWest()-.13,e=bounds.getEast()+.13;
 places=allPlaces.filter(p=>p[1]>s&&p[1]<n&&p[2]>w&&p[2]<e).map(p=>({n:p[0],ll:[p[2],p[1]]}));
 $('minfo').textContent=places.length?places.length+' nombres cargados':'No hay nombres para esta zona (solo España, Portugal, Francia y Andorra)';map.triggerRepaint()}
-catch(e){muniKey='';places=[];$('minfo').textContent='No se han podido cargar los nombres; desmarca y marca la casilla'}}
+catch(e){muniKey='';places=[];$('minfo').textContent='Error al leer places.json ('+e.message+') · v3'}}
 function names(){if(!$('muni').checked||!places.length)return;const W=out.width,H=out.height,z=val('msize')*2,c0=map.getCenter(),b=map.getBearing()*Math.PI/180,cl=Math.cos(c0.lat*Math.PI/180);
 const D=1.5*(H/2)*40075016*cl/(512*2**map.getZoom()),back=.7*D*Math.sin(map.getPitch()*Math.PI/180)+200,boxes=[];
 c.save();c.font='bold '+z+'px system-ui';c.textAlign='center';c.lineJoin='round';c.lineWidth=z/5;c.strokeStyle='#000';c.fillStyle=$('mcol').value;
