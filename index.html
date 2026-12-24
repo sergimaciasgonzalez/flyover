@@ -2,6 +2,7 @@
 <title>Flyover GPX</title>
 <link href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.min.js"></script>
 <style>body{margin:0;background:#111;color:#fff;font:16px system-ui;text-align:center}
 #map{position:fixed;left:-9999px;top:0;width:540px;height:960px}#wrap{display:flex;flex-wrap:wrap;justify-content:center;gap:16px}#out{max-height:calc(100vh - 20px);max-width:min(100vw,calc(100vw - 340px));height:auto;width:auto;align-self:flex-start}@media(max-width:700px){#out{max-width:100vw}}#ui{width:300px;text-align:left;padding:8px;max-height:calc(100vh - 20px);overflow:auto}#ui summary{font-weight:bold;cursor:pointer;margin-top:8px}#ui input[type=text]{width:100%;box-sizing:border-box}#ui label{display:block;margin:10px 0}#ui input[type=range],#ui select{width:100%}
 button{font-size:16px;padding:10px 18px;margin:8px}#st{display:inline-block}</style></head><body>
@@ -21,6 +22,7 @@ button{font-size:16px;padding:10px 18px;margin:8px}#st{display:inline-block}</st
 <label>Inclinación <b></b><input type="range" id="tilt" min="0" max="75" step="1" value="66" data-u="°"></label>
 <label>Giro lateral <b></b><input type="range" id="rot" min="-180" max="180" step="5" value="0" data-u="°"></label>
 <label>Suavidad del giro <b></b><input type="range" id="sm" min="10" max="200" step="10" value="120" data-u=""></label>
+<label>Fluidez del vídeo<select id="fps"><option value="60">60 fps (más fluido, tarda más)</option><option value="30">30 fps</option></select></label>
 <label>Duración (menos = más rápido) <b></b><input type="range" id="dur" min="15" max="180" step="5" value="45" data-u=" s"></label>
 <label>Relieve <b></b><input type="range" id="ex" min="0" max="3" step="0.1" value="1.4" data-u="×"></label>
 <label>Punto de la ruta<input type="range" id="pos" min="0" max="1" step="0.001" value="0"></label>
@@ -110,13 +112,14 @@ const resmooth=w=>{br=smooth(smooth(raw,w),Math.round(w*.7))};prepare();resmooth
 
 let ov;const lerp=(a,b,u)=>a+(b-a)*u,ease=u=>u*u*(3-2*u);
 const IN=()=>$('intro').checked?val('zin'):0;
-function frame(t){const i=Math.round(Math.min(Math.max(t,0)/DUR,1)*(N-1)),w=t>DUR?ease(Math.min((t-DUR)/Math.max(END-1,.5),1)):0;
-const mode=$('mode').value;let h=(mode==='back'?br[i]:mode==='orbit'?360*t/45:0)+val('rot');
+const at=(a,x)=>{const k=Math.min(Math.floor(x),N-2);return a[k]+(a[k+1]-a[k])*(x-k)};
+function frame(t){const x=Math.min(Math.max(t,0)/DUR,1)*(N-1),i=Math.round(x),k0=Math.min(Math.floor(x),N-2),X=at(cx,x),Y=at(cy,x),P=[at(LON,x),at(LAT,x)],w=t>DUR?ease(Math.min((t-DUR)/Math.max(END-1,.5),1)):0;
+const mode=$('mode').value;let h=(mode==='back'?at(br,x):mode==='orbit'?360*t/45:0)+val('rot');
 const db=((0-h+540)%360)-180;const z=14.2-Math.log2(val('dist'));
-map.jumpTo({center:[lerp(cx[i],ov.center.lng,w),lerp(cy[i],ov.center.lat,w)],zoom:lerp(z,ov.zoom,w),pitch:lerp(val('tilt'),val('endp'),w),bearing:h+db*w});
+map.jumpTo({center:[lerp(X,ov.center.lng,w),lerp(Y,ov.center.lat,w)],zoom:lerp(z,ov.zoom,w),pitch:lerp(val('tilt'),val('endp'),w),bearing:h+db*w});
 if(t<0&&IN()){const u=ease(Math.max(0,1+t/IN())),z0=ov.zoom-val('zfar'),zz=lerp(z0,z,u),e=Math.pow(2,z0-z),k=e<.999?(Math.pow(2,z0-zz)-e)/(1-e):1-u;
 map.jumpTo({center:[lerp(cx[0],ov.center.lng,k),lerp(cy[0],ov.center.lat,k)],zoom:zz,pitch:val('tilt')*u,bearing:h*u})}
-map.getSource('done').setData(line(pts.slice(0,Math.max(2,i+1))));map.getSource('dot').setData({type:'Point',coordinates:pts[i]});return i}
+map.getSource('done').setData(line(pts.slice(0,k0+1).concat([P])));map.getSource('dot').setData({type:'Point',coordinates:P});return i}
 let still=false,playing=false,recording=false;
 function text(t,x,y,z){c.font='bold '+z+'px '+$('font').value;c.textAlign='center';c.lineJoin='round';if($('edge').checked){c.lineWidth=z/6;c.strokeStyle='#000';c.strokeText(t,x,y)}c.fillStyle=$('tcol').value;c.fillText(t,x,y)}
 function fit(t,z,w){c.font='bold '+z+'px '+$('font').value;return Math.min(z,z*w/Math.max(1,c.measureText(t).width))}
@@ -164,7 +167,7 @@ const query=l=>{try{return map.querySourceFeatures('ofm',{sourceLayer:l}).filter
 if($('picos').checked)for(const f of query('mountain_peak')){const e=f.properties.ele;add('▲ '+f.properties.name+(e?' '+Math.round(e)+' m':''),f.geometry.coordinates,1.5)}
 if(muni){for(const f of query('place')){const r=KIND[f.properties.class];if(r!=null&&(small||r<3))add(f.properties.name,f.geometry.coordinates,r)}
 for(const p of places)add(p.n,p.ll,2.5)}
-return L.sort((a,b)=>a.r-b.r||near(a)-near(b))}
+return L.sort((a,b)=>a.r-b.r||a.n.localeCompare(b.n))}
 function names(){if(!$('muni').checked&&!$('picos').checked)return;const W=out.width,H=out.height,z=val('msize')*2,c0=map.getCenter(),b=map.getBearing()*Math.PI/180,cl=Math.cos(c0.lat*Math.PI/180);
 const D=1.5*(H/2)*40075016*cl/(512*2**map.getZoom()),back=.7*D*Math.sin(map.getPitch()*Math.PI/180)+200,boxes=[];
 c.save();c.font='bold '+z+'px system-ui';c.textAlign='center';c.lineJoin='round';c.lineWidth=z/5;c.strokeStyle='#000';c.fillStyle=$('mcol').value;
@@ -231,7 +234,22 @@ if(id==='dur'){const u=time/DUR;DUR=val('dur');time=u*DUR}
 if(id==='pos'){playing=false}
 if(!playing)show();else map.triggerRepaint()});
 play.onclick=async()=>{if(playing){playing=false;return}if(time>=DUR||time===0)time=-IN();lock(true);$('pos').disabled=false;play.textContent='Pausa';await run();play.textContent='Ver';lock(false)};
+async function encoderConfig(fps){if(!window.VideoEncoder||!window.Mp4Muxer)return null;
+for(const codec of ['avc1.64002A','avc1.640033','avc1.4D002A','avc1.42002A']){const c={codec,width:out.width,height:out.height,framerate:fps,bitrate:fps>30?18e6:12e6};
+try{if((await VideoEncoder.isConfigSupported(c)).supported)return c}catch(e){}}return null}
+// Renders one frame at a time, waiting for the map each time, so the file never stutters on slow devices
+async function exportMP4(cfg,fps){const muxer=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),video:{codec:'avc',width:cfg.width,height:cfg.height,frameRate:fps},fastStart:'in-memory'});
+let err=null;const enc=new VideoEncoder({output:(c,m)=>muxer.addVideoChunk(c,m),error:e=>err=e});enc.configure(cfg);
+const total=Math.ceil((IN()+DUR+END)*fps),t0=performance.now();
+for(let f=0;f<total;f++){time=f/fps-IN();cur=frame(time);await idle();if(err)throw err;
+const v=new VideoFrame(out,{timestamp:Math.round(f*1e6/fps),duration:Math.round(1e6/fps)});enc.encode(v,{keyFrame:f%(fps*2)===0});v.close();
+while(enc.encodeQueueSize>4)await new Promise(r=>setTimeout(r,5));
+if(f%10===0){const left=(performance.now()-t0)/(f+1)*(total-f)/1000;st.textContent='Generando '+Math.round(f/total*100)+' % · quedan ~'+Math.ceil(left/60)+' min · no cambies de pestaña';$('pos').value=Math.min(Math.max(time,0)/DUR,1)}}
+await enc.flush();enc.close();if(err)throw err;muxer.finalize();return new Blob([muxer.target.buffer],{type:'video/mp4'})}
+function download(blob,ext){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='flyover.'+ext;a.click()}
 rec.onclick=async()=>{const all=[...document.querySelectorAll('#ui input,#ui select,#ui button')];all.forEach(e=>e.disabled=true);recording=true;still=false;
+const done=m=>{st.textContent=m;all.forEach(e=>e.disabled=false);recording=false},fps=val('fps'),cfg=await encoderConfig(fps);
+if(cfg){try{download(await exportMP4(cfg,fps),'mp4');done('Vídeo descargado')}catch(e){done('No se pudo generar el vídeo: '+e.message)}return}
 for(let k=0;k<=80;k++){st.textContent='Precargando '+Math.round(k/80*100)+' %';time=k/80*(IN()+DUR+END)-IN();cur=frame(time);await idle()}
 time=-IN();cur=frame(time);await idle();
 const type=['video/mp4;codecs=avc1.640028','video/mp4','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
