@@ -135,7 +135,7 @@ if($('gstyle').value==='area'){path(N-1,true);c.fillStyle='rgba(0,0,0,.55)';c.fi
 else{c.lineWidth=5;c.lineJoin='round';path(N-1);c.strokeStyle='rgba(255,255,255,.55)';c.stroke();path(cur);c.strokeStyle=col;c.stroke()}
 c.restore();if($('gmm').checked){const u={alt:' m',spd:' km/h',hr:' ppm',grd:' %'}[type];text('máx '+num(mx)+u+'  ·  mín '+num(mn)+u,W/2,y1-h-14,28)}}
 function hud(){const W=out.width,H=out.height;c.filter='brightness('+val('bri')+') saturate('+val('satu')+') contrast('+val('con')+')';c.drawImage(map.getCanvas(),0,0,W,H);c.filter='none';names();
-c.font='14px system-ui';c.textAlign='right';c.fillStyle='rgba(255,255,255,.45)';c.fillText($('base').value==='sat'?'© Esri, Maxar · Terrain Tiles · © OpenStreetMap':'PNOA © IGN · Terrain Tiles · © OpenStreetMap',W-10,H-8);
+c.font='14px system-ui';c.textAlign='right';c.fillStyle='rgba(255,255,255,.45)';c.fillText($('base').value==='sat'?'© Esri, Maxar · Terrain Tiles · © GeoNames':'PNOA © IGN · Terrain Tiles · © GeoNames',W-10,H-8);
 if(!$('showhud').checked)return;const k=val('size'),end=time>DUR&&END>0,tz=fit($('title').value,56*val('tsize'),W-60),ty=Math.max(tz,H*val('ty')/100);
 text($('title').value,W/2,ty,tz);let sh=0;if($('sub').value){sh=tz*.75;text($('sub').value,W/2,ty+sh,fit($('sub').value,tz*.55,W-60))}
 if($('prof').checked)graph();
@@ -146,17 +146,13 @@ let y0=($('where').value==='top'?ty+sh+90*k:bottom-rows*rh+30*k)+val('dy');y0=Ma
 if($('box').checked){c.save();c.globalAlpha=val('bop');c.fillStyle=$('bcol').value;c.beginPath();c.roundRect(20,y0-40*k,W-40,rows*rh+20*k,24);c.fill();c.restore()}
 items.forEach((v,n)=>{const r=Math.floor(n/per),inRow=Math.min(per,items.length-r*per),w=W/per,x=W/2+(n%per-(inRow-1)/2)*w,y=y0+r*rh;
 if(labs)text(v[0],x,y,32*k);text(v[1],x,y+(labs?62:28)*k,fit(v[1],52*k,w-30))})}
-let muniKey='',places=[];
-async function loadMuni(){if(!ov||!$('muni').checked)return;
-const bb=[bounds.getSouth()-.04,bounds.getWest()-.05,bounds.getNorth()+.04,bounds.getEast()+.05].map(v=>v.toFixed(4)).join(',');if(bb===muniKey)return;muniKey=bb;places=[];$('minfo').textContent='Cargando nombres…';
-const q='[out:json][timeout:25];node["place"~"^(city|town|village)$"]('+bb+');out;relation["boundary"="administrative"]["admin_level"="8"]('+bb+');out tags center;';
-for(const url of ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter']){try{
-const res=await fetch(url,{method:'POST',body:new URLSearchParams({data:q}),signal:AbortSignal.timeout(20000)});if(!res.ok)throw 0;const j=await res.json();if(bb!==muniKey)return;
-const rank={city:0,town:1,village:3},seen=new Set(),L=[];
-for(const e of j.elements){const n=e.tags&&e.tags.name;if(e.type==='node'&&n){L.push({n,ll:[e.lon,e.lat],r:rank[e.tags.place]??3});seen.add(n)}}
-for(const e of j.elements){const n=e.tags&&e.tags.name;if(e.type==='relation'&&n&&e.center&&!seen.has(n))L.push({n,ll:[e.center.lon,e.center.lat],r:2})}
-if(!L.length)throw 0;places=L.sort((a,b)=>a.r-b.r);$('minfo').textContent=L.length+' nombres cargados';map.triggerRepaint();return}catch(e){}}
-if(bb===muniKey){muniKey='';$('minfo').textContent='No se han podido cargar los nombres; desmarca y marca la casilla'}}
+let places=[],allPlaces,muniKey='';
+async function loadMuni(){if(!ov||!$('muni').checked)return;const key=bounds.toArray().join();if(key===muniKey)return;muniKey=key;$('minfo').textContent='Cargando nombres…';
+try{if(!allPlaces){const r=await fetch('places.json');if(!r.ok)throw 0;allPlaces=await r.json()}if(key!==muniKey)return;
+const s=bounds.getSouth()-.1,n=bounds.getNorth()+.1,w=bounds.getWest()-.13,e=bounds.getEast()+.13;
+places=allPlaces.filter(p=>p[1]>s&&p[1]<n&&p[2]>w&&p[2]<e).map(p=>({n:p[0],ll:[p[2],p[1]]}));
+$('minfo').textContent=places.length?places.length+' nombres cargados':'No hay nombres para esta zona (solo España, Portugal, Francia y Andorra)';map.triggerRepaint()}
+catch(e){muniKey='';places=[];$('minfo').textContent='No se han podido cargar los nombres; desmarca y marca la casilla'}}
 function names(){if(!$('muni').checked||!places.length)return;const W=out.width,H=out.height,z=val('msize')*2,c0=map.getCenter(),b=map.getBearing()*Math.PI/180,cl=Math.cos(c0.lat*Math.PI/180);
 const D=1.5*(H/2)*40075016*cl/(512*2**map.getZoom()),back=.7*D*Math.sin(map.getPitch()*Math.PI/180)+200,boxes=[];
 c.save();c.font='bold '+z+'px system-ui';c.textAlign='center';c.lineJoin='round';c.lineWidth=z/5;c.strokeStyle='#000';c.fillStyle=$('mcol').value;
