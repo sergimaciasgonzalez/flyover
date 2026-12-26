@@ -1,8 +1,0 @@
-<!doctype html><meta charset="utf-8"><title>prueba</title><pre id="o">probando…</pre>
-<script>
-const u='https://personal.connectapi.garmin.com/personalapitoken-service/personal-api/personal-api-key/token',o=document.getElementById('o'),out=[];
-(async()=>{
-try{await fetch(u,{method:'POST',mode:'no-cors'});out.push('alcanzable: si')}catch(e){out.push('alcanzable: no '+e.message)}
-try{const r=await fetch(u,{method:'POST',headers:{Authorization:'ApiKey prueba-sin-clave'}});out.push('cors: permitido, estado '+r.status)}catch(e){out.push('cors: bloqueado '+e.message)}
-o.textContent=out.join('\n')})();
-</script>
