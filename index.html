@@ -29,7 +29,7 @@ button{font-size:16px;padding:10px 18px;margin:8px}#st{display:inline-block}</st
 <label>Inclinación <b></b><input type="range" id="tilt" min="0" max="75" step="1" value="66" data-u="°"></label>
 <label>Giro lateral <b></b><input type="range" id="rot" min="-180" max="180" step="5" value="0" data-u="°"></label>
 <label>Suavidad del giro <b></b><input type="range" id="sm" min="10" max="200" step="10" value="120" data-u=""></label>
-<label>Grabación<select id="qual"><option value="fast">Rápida (30 fps)</option><option value="max">Máxima calidad (60 fps, muy lenta)</option></select></label>
+<label>Grabación<select id="qual"><option value="express">Exprés (tiempo real, unos minutos)</option><option value="fast">Rápida (30 fps)</option><option value="max">Máxima calidad (60 fps, muy lenta)</option></select></label>
 <label>Duración (menos = más rápido) <b></b><input type="range" id="dur" min="15" max="180" step="5" value="45" data-u=" s"></label>
 <label>Relieve <b></b><input type="range" id="ex" min="0" max="3" step="0.1" value="1.4" data-u="×"></label>
 <label>Punto de la ruta<input type="range" id="pos" min="0" max="1" step="0.001" value="0"></label>
@@ -299,7 +299,7 @@ try{const w=await(await dir.getFileHandle(name,{create:true})).createWritable();
 catch(e){return'Vídeo descargado, pero no se pudo guardar en la carpeta: '+e.message}}
 $('share').onclick=()=>navigator.share({files:[lastFile]}).catch(()=>{});
 rec.onclick=async()=>{const all=[...document.querySelectorAll('#ui input,#ui select,#ui button')];all.forEach(e=>e.disabled=true);recording=true;still=false;
-const done=m=>{st.textContent=m;all.forEach(e=>e.disabled=false);recording=false},toDir=await allowDir(),fast=$('qual').value==='fast',fps=fast?30:60,cfg=await encoderConfig(fps);
+const done=m=>{st.textContent=m;all.forEach(e=>e.disabled=false);recording=false},toDir=await allowDir(),fast=$('qual').value==='fast',fps=fast?30:60,cfg=$('qual').value==='express'&&window.MediaRecorder&&out.captureStream?null:await encoderConfig(fps);
 let awake=null;try{awake=await navigator.wakeLock.request('screen')}catch(e){}
 const free=()=>{if(awake)awake.release().catch(()=>{})};
 if(cfg){try{done(await download(await exportMP4(cfg,fps,fast),'mp4',toDir))}catch(e){done('No se pudo generar el vídeo: '+e.message)}free();return}
