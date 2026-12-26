@@ -29,7 +29,7 @@ button{font-size:16px;padding:10px 18px;margin:8px}#st{display:inline-block}</st
 <label>Inclinación <b></b><input type="range" id="tilt" min="0" max="75" step="1" value="66" data-u="°"></label>
 <label>Giro lateral <b></b><input type="range" id="rot" min="-180" max="180" step="5" value="0" data-u="°"></label>
 <label>Suavidad del giro <b></b><input type="range" id="sm" min="10" max="200" step="10" value="120" data-u=""></label>
-<label>Fluidez del vídeo<select id="fps"><option value="60">60 fps (más fluido, tarda más)</option><option value="30">30 fps</option></select></label>
+<label>Grabación<select id="qual"><option value="fast">Rápida (30 fps)</option><option value="max">Máxima calidad (60 fps, muy lenta)</option></select></label>
 <label>Duración (menos = más rápido) <b></b><input type="range" id="dur" min="15" max="180" step="5" value="45" data-u=" s"></label>
 <label>Relieve <b></b><input type="range" id="ex" min="0" max="3" step="0.1" value="1.4" data-u="×"></label>
 <label>Punto de la ruta<input type="range" id="pos" min="0" max="1" step="0.001" value="0"></label>
@@ -195,7 +195,7 @@ map.on('render',()=>{if(ov)hud()});
 map.on('error',e=>{if(e.sourceId==='ofm'){$('minfo').textContent='No se pueden cargar las aldeas ni las montañas (falla el servidor de mapas)';return}st.textContent='Error cargando el mapa: '+(e.error&&e.error.message||'')});
 const btn=[play,rec];
 map.once('load',()=>{fitOv();format();style();map.setTerrain({source:'dem',exaggeration:val('ex')});cur=frame(0);cur=frame(-IN());btn.forEach(b=>b.disabled=false);st.textContent='Listo'});
-const idle=()=>new Promise(r=>{let d=()=>{clearTimeout(to);map.off('idle',d);r()};const to=setTimeout(d,2500);map.on('idle',d);map.triggerRepaint()});
+const idle=(ms=2500)=>new Promise(r=>{let d=()=>{clearTimeout(to);map.off('idle',d);r()};const to=setTimeout(d,ms);map.on('idle',d);map.triggerRepaint()});
 function parseGPX(txt){const x=new DOMParser().parseFromString(txt,'application/xml');
 let el=[...x.getElementsByTagName('trkpt')];if(!el.length)el=[...x.getElementsByTagName('rtept')];if(el.length<2)throw new Error('el archivo no tiene recorrido');
 const get=(e,n)=>{const t=[...e.getElementsByTagName('*')].find(c=>c.localName===n);return t?t.textContent:null},nn=v=>v==null||v===''?null:+v;
@@ -272,10 +272,12 @@ async function encoderConfig(fps){if(!window.VideoEncoder||!window.Mp4Muxer)retu
 for(const codec of ['avc1.64002A','avc1.640033','avc1.4D002A','avc1.42002A']){const c={codec,width:out.width,height:out.height,framerate:fps,bitrate:fps>30?18e6:12e6};
 try{if((await VideoEncoder.isConfigSupported(c)).supported)return c}catch(e){}}return null}
 // Renders one frame at a time, waiting for the map each time, so the file never stutters on slow devices
-async function exportMP4(cfg,fps){const muxer=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),video:{codec:'avc',width:cfg.width,height:cfg.height,frameRate:fps},fastStart:'in-memory'});
+async function exportMP4(cfg,fps,fast){const muxer=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),video:{codec:'avc',width:cfg.width,height:cfg.height,frameRate:fps},fastStart:'in-memory'});
 let err=null;const enc=new VideoEncoder({output:(c,m)=>muxer.addVideoChunk(c,m),error:e=>err=e});enc.configure(cfg);
-const total=Math.ceil((IN()+DUR+END)*fps),t0=performance.now();
-for(let f=0;f<total;f++){time=f/fps-IN();cur=frame(time);await idle();if(err)throw err;
+const total=Math.ceil((IN()+DUR+END)*fps);
+if(fast){const n=Math.ceil(IN()+DUR+END);for(let k=0;k<=n;k++){st.textContent='Cargando el mapa '+Math.round(k/n*100)+' % · no cambies de pestaña';time=k/n*(IN()+DUR+END)-IN();cur=frame(time);await idle()}}
+const t0=performance.now();
+for(let f=0;f<total;f++){time=f/fps-IN();cur=frame(time);await idle(fast?500:2500);if(err)throw err;
 const v=new VideoFrame(out,{timestamp:Math.round(f*1e6/fps),duration:Math.round(1e6/fps)});enc.encode(v,{keyFrame:f%(fps*2)===0});v.close();
 while(enc.encodeQueueSize>4)await new Promise(r=>setTimeout(r,5));
 if(f%10===0){const left=(performance.now()-t0)/(f+1)*(total-f)/1000;st.textContent='Generando '+Math.round(f/total*100)+' % · quedan ~'+Math.ceil(left/60)+' min · no cambies de pestaña';$('pos').value=Math.min(Math.max(time,0)/DUR,1)}}
@@ -297,12 +299,14 @@ try{const w=await(await dir.getFileHandle(name,{create:true})).createWritable();
 catch(e){return'Vídeo descargado, pero no se pudo guardar en la carpeta: '+e.message}}
 $('share').onclick=()=>navigator.share({files:[lastFile]}).catch(()=>{});
 rec.onclick=async()=>{const all=[...document.querySelectorAll('#ui input,#ui select,#ui button')];all.forEach(e=>e.disabled=true);recording=true;still=false;
-const done=m=>{st.textContent=m;all.forEach(e=>e.disabled=false);recording=false},toDir=await allowDir(),fps=val('fps'),cfg=await encoderConfig(fps);
-if(cfg){try{done(await download(await exportMP4(cfg,fps),'mp4',toDir))}catch(e){done('No se pudo generar el vídeo: '+e.message)}return}
+const done=m=>{st.textContent=m;all.forEach(e=>e.disabled=false);recording=false},toDir=await allowDir(),fast=$('qual').value==='fast',fps=fast?30:60,cfg=await encoderConfig(fps);
+let awake=null;try{awake=await navigator.wakeLock.request('screen')}catch(e){}
+const free=()=>{if(awake)awake.release().catch(()=>{})};
+if(cfg){try{done(await download(await exportMP4(cfg,fps,fast),'mp4',toDir))}catch(e){done('No se pudo generar el vídeo: '+e.message)}free();return}
 for(let k=0;k<=80;k++){st.textContent='Precargando '+Math.round(k/80*100)+' %';time=k/80*(IN()+DUR+END)-IN();cur=frame(time);await idle()}
 time=-IN();cur=frame(time);await idle();
 const type=['video/mp4;codecs=avc1.640028','video/mp4','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
 const mr=new MediaRecorder(out.captureStream(30),{mimeType:type,videoBitsPerSecond:12e6}),ch=[];mr.ondataavailable=e=>ch.push(e.data);
-mr.onstop=async()=>done(await download(new Blob(ch,{type}),type.includes('mp4')?'mp4':'webm',toDir));
+mr.onstop=async()=>free()||done(await download(new Blob(ch,{type}),type.includes('mp4')?'mp4':'webm',toDir));
 st.textContent='Grabando… no cambies de pestaña';mr.start();await run();mr.stop()};
 </script></body></html>
