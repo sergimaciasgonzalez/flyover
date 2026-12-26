@@ -14,6 +14,13 @@ button{font-size:16px;padding:10px 18px;margin:8px}#st{display:inline-block}</st
 <label><input type="checkbox" id="picos" checked> Nombres de montañas</label>
 <label>Tamaño de los nombres <b></b><input type="range" id="msize" min="8" max="30" step="1" value="18" data-u=""></label>
 <label>Color de los nombres <input type="color" id="mcol" value="#ffffff"></label>
+<details id="strava"><summary>Importar de Strava</summary>
+<div id="slogin"><small>Crea tu app en <a href="https://www.strava.com/settings/api" target="_blank" rel="noopener" style="color:#fc5200">strava.com/settings/api</a> (requiere suscripción a Strava) y pon como «Authorization Callback Domain»: <b id="sdom"></b>. Los datos se guardan solo en este navegador.</small>
+<label>Client ID<input type="text" id="sid" autocomplete="off"></label>
+<label>Client Secret<input type="password" id="ssec" autocomplete="off"></label>
+<button id="sconn">Conectar con Strava</button></div>
+<div id="slist" hidden><label>Actividad<select id="sact"></select></label><button id="sload">Cargar actividad</button> <button id="sout">Desconectar</button></div>
+<small id="sinfo"></small></details>
 <label><b>Subir un GPX</b><input type="file" id="gpx" accept=".gpx"></label>
 <details open><summary>Cifras de Strava</summary><label>Distancia (km)<input type="text" id="o_km" inputmode="decimal" placeholder="calculada"></label>
 <label>Desnivel (m)<input type="text" id="o_des" inputmode="numeric" placeholder="calculado"></label><label>Tiempo (h:mm)<input type="text" id="o_t" placeholder="calculado"></label></details>
@@ -217,13 +224,40 @@ let B={...M},MOV0=MOV;
 function official(){const n=id=>parseFloat($(id).value.replace(',','.'));M={...B};const k=n('o_km'),d=n('o_des'),t=$('o_t').value.match(/^(\d+)[:h]\s*([0-5]?\d)/);
 if(k>0)M.km=k;if(d>=0)M.des=d;if(t)M.mov=t[1]*3600+t[2]*60;if((k>0||t)&&M.mov)M.vel=M.km/M.mov*3600;
 MOV=t&&B.mov?MOV0.map(v=>v==null?null:v*M.mov/B.mov):MOV0}
+// Strava import: the person's own API app; keys and tokens stay in this browser
+const SKEY='flyover_strava';let S={};try{S=JSON.parse(localStorage.getItem(SKEY)||'{}')}catch(e){}
+const skeep=()=>{try{localStorage.setItem(SKEY,JSON.stringify(S))}catch(e){}},sinfo=m=>$('sinfo').textContent=m,here=location.origin+location.pathname;
+async function stoken(extra){const r=await fetch('https://www.strava.com/oauth/token',{method:'POST',body:new URLSearchParams({client_id:S.id,client_secret:S.secret,...extra})});
+if(!r.ok)throw new Error('Strava ha rechazado la conexión ('+r.status+'); revisa Client ID y Secret');const j=await r.json();S={id:S.id,secret:S.secret,access:j.access_token,refresh:j.refresh_token,exp:j.expires_at};skeep()}
+async function sget(path){if(Date.now()/1000>S.exp-60)await stoken({grant_type:'refresh_token',refresh_token:S.refresh});
+const r=await fetch('https://www.strava.com/api/v3'+path,{headers:{Authorization:'Bearer '+S.access}});
+if(!r.ok)throw new Error(r.status===429?'límite de Strava alcanzado, espera 15 minutos':'Strava responde '+r.status);return r.json()}
+let acts=[];
+function sview(){$('slogin').hidden=!!S.refresh;$('slist').hidden=!S.refresh}
+async function slistLoad(){sview();if(!S.refresh)return;sinfo('Cargando actividades…');try{acts=(await sget('/athlete/activities?per_page=50')).filter(a=>a.map&&a.map.summary_polyline);
+$('sact').replaceChildren(...acts.map((a,k)=>new Option(a.start_date_local.slice(0,10)+' · '+a.name+' · '+num(a.distance/1000,1)+' km',k)));sinfo(acts.length?'':'No hay actividades con recorrido')}catch(e){sinfo('Error: '+e.message)}}
+const esc=t=>String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+function toGPX(a,d){const t0=Date.parse(a.start_date),v=(k,i)=>d[k]?d[k].data[i]:null;
+return'<gpx><trk><name>'+esc(a.name)+'</name><trkseg>'+d.latlng.data.map((p,i)=>'<trkpt lat="'+p[0]+'" lon="'+p[1]+'">'+(v('altitude',i)!=null?'<ele>'+v('altitude',i)+'</ele>':'')+(v('time',i)!=null?'<time>'+new Date(t0+v('time',i)*1000).toISOString()+'</time>':'')+(v('heartrate',i)!=null?'<hr>'+v('heartrate',i)+'</hr>':'')+(v('temp',i)!=null?'<atemp>'+v('temp',i)+'</atemp>':'')+'</trkpt>').join('')+'</trkseg></trk></gpx>'}
+$('sload').onclick=async()=>{const a=acts[$('sact').value];if(!a)return;if(!ov)return sinfo('Espera a que cargue el mapa');sinfo('Descargando recorrido…');
+try{const d=await sget('/activities/'+a.id+'/streams?keys=latlng,time,altitude,heartrate,temp&key_by_type=true');if(!d.latlng)throw new Error('la actividad no tiene GPS');
+loadGPX(toGPX(a,d));const m=a.moving_time;$('o_km').value=(a.distance/1000).toFixed(2).replace('.',',');$('o_des').value=Math.round(a.total_elevation_gain);$('o_t').value=Math.floor(m/3600)+':'+String(Math.floor(m%3600/60)).padStart(2,'0');
+official();cur=frame(-IN());map.triggerRepaint();sinfo('Cargada: '+a.name)}catch(e){sinfo('Error: '+e.message)}};
+$('sconn').onclick=()=>{const id=$('sid').value.trim(),secret=$('ssec').value.trim();if(!id||!secret)return sinfo('Faltan Client ID o Client Secret');
+const state=Math.random().toString(36).slice(2);S={id,secret,state};skeep();location.href='https://www.strava.com/oauth/authorize?'+new URLSearchParams({client_id:id,redirect_uri:here,response_type:'code',scope:'activity:read_all',state})};
+$('sout').onclick=()=>{S={};skeep();acts=[];sinfo('Desconectado');sview()};
+$('sdom').textContent=location.hostname;
+(async()=>{const q=new URLSearchParams(location.search),code=q.get('code');
+if(q.has('state')&&q.get('state')===S.state){history.replaceState(null,'',here);$('strava').open=true;
+if(code){try{await stoken({grant_type:'authorization_code',code})}catch(e){sinfo('Error: '+e.message)}}else sinfo('No se ha autorizado el acceso')}
+await slistLoad()})();
 $('reset').onclick=()=>{try{localStorage.removeItem('fly')}catch(e){}location.reload()};
 const lock=v=>{$('rec').disabled=v;$('pos').disabled=v};
 function run(){return new Promise(res=>{let last=performance.now();playing=true;still=false;(function step(now){const dt=Math.min(Math.max(0,(now-last)/1000),.1);last=now;
 if(!playing){res();return}time+=dt;cur=frame(Math.min(time,DUR+END));$('pos').value=Math.min(time/DUR,1);map.triggerRepaint();
 if(time<DUR+END)requestAnimationFrame(step);else{playing=false;res()}})(last)})}
 const show=()=>{if(!ov||playing||recording)return;still=true;time=val('pos')*DUR;cur=frame(time);map.triggerRepaint()};
-const save=()=>{try{const o={};document.querySelectorAll('#ui input,#ui select').forEach(e=>{if(!['pos','gpx','title','sub','o_km','o_des','o_t'].includes(e.id))o[e.id]=e.type==='checkbox'?e.checked:e.value});localStorage.setItem('fly',JSON.stringify(o))}catch(e){}};
+const save=()=>{try{const o={};document.querySelectorAll('#ui input,#ui select').forEach(e=>{if(!['pos','sid','ssec','sact','gpx','title','sub','o_km','o_des','o_t'].includes(e.id))o[e.id]=e.type==='checkbox'?e.checked:e.value});localStorage.setItem('fly',JSON.stringify(o))}catch(e){}};
 function labels(){document.querySelectorAll('#ui input[data-u]').forEach(e=>e.parentNode.querySelector('b').textContent=e.value+e.dataset.u)}
 try{const o=JSON.parse(localStorage.getItem('fly')||'{}');for(const k in o){const e=$(k);if(e){if(e.type==='checkbox')e.checked=o[k];else e.value=o[k]}}}catch(e){}
 DUR=val('dur');resmooth(val('sm'));labels();
