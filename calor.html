@@ -7,7 +7,7 @@
 .row{display:flex;gap:6px;overflow-x:auto;margin:4px 0}button{flex:none;border:0;border-radius:9px;padding:7px 12px;color:#fff;background:#2b323b;font:600 13px system-ui,sans-serif;cursor:pointer}
 button.on{background:#fc5200}#paste{background:#2f74d6}#st{margin:4px 2px 0;font-size:12px;color:#c9d1cc}</style></head><body>
 <div id="map"></div>
-<div id="panel"><div class="row" id="sports"></div><div class="row" id="zones"></div><div class="row"><button id="paste">📋 Pegar rutas</button></div><div id="st">En «La web de Sergi», pestaña Mapa de calor, pulsa «Ver en satélite» y vuelve aquí a pegar.</div></div>
+<div id="panel"><div class="row" id="sports"></div><div class="row" id="zones"></div><div class="row"><button id="paste">📋 Pegar rutas</button></div><div id="st">En «La web de Sergi», pestaña Mapa de calor, pulsa «Ver en satélite» y las rutas se cargarán aquí. Si el navegador pregunta, permite pegar.</div></div>
 <script>
 // Mapa de calor: código común a la web y a calor.html
 const Heat=(()=>{
@@ -67,8 +67,16 @@ function render(){const list=acts.filter(a=>!sport||a.s==sport);heat.set(list);z
  $('sports').innerHTML='';[['','Todo'],...Object.entries(SPORTS).filter(([k])=>acts.some(a=>a.s==k))].forEach(([k,v])=>{const b=document.createElement('button');b.textContent=v;b.className=sport==k?'on':'';b.onclick=()=>{sport=k;render()};$('sports').append(b)});
  $('zones').innerHTML='';zones.slice(0,6).forEach(z=>{const b=document.createElement('button');b.textContent=z.name+' ('+z.count+')';b.onclick=()=>heat.fit(z.bounds);$('zones').append(b)});
  $('st').textContent=list.length+' actividades';if(zones.length)heat.fit(zones[0].bounds)}
-$('paste').onclick=async()=>{let d;try{d=JSON.parse(await navigator.clipboard.readText())}catch(e){d=null}
- if(!d||!d.heat||!Array.isArray(d.acts)){$('st').textContent='No hay rutas en el portapapeles (o no me has dejado leerlo). Vuelve a pulsar «Ver en satélite» en tu web.';return}
- acts=d.acts;sport='';render();try{localStorage.setItem('calor',JSON.stringify(acts))}catch(e){}};
+// se cargan solas al abrir o volver a la página, si el navegador deja leer el portapapeles
+let last='';
+function load(t){let d;try{d=JSON.parse(t)}catch(e){return false}
+ if(!d||!d.heat||!Array.isArray(d.acts))return false;if(t==last)return true;last=t;
+ acts=d.acts;sport='';render();try{localStorage.setItem('calor',JSON.stringify(acts))}catch(e){}return true}
+async function paste(asked){let t;try{t=await navigator.clipboard.readText()}catch(e){t=null}
+ if(!(t&&load(t))&&asked)$('st').textContent='No hay rutas en el portapapeles (o no me has dejado leerlo). Vuelve a pulsar «Ver en satélite» en tu web.'}
+$('paste').onclick=()=>paste(true);
+addEventListener('paste',e=>load(e.clipboardData.getData('text')));
+addEventListener('focus',()=>paste());
 try{acts=JSON.parse(localStorage.getItem('calor')||'[]');if(acts.length)render()}catch(e){}
+paste();
 </script></body></html>

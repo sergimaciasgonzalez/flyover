@@ -47,7 +47,14 @@ $('gpx').onchange=async e=>{const r=[];
  try{for(const f of e.target.files){const list=/\.zip$/i.test(f.name)?await unzip(f):[{name:f.name,text:await f.text()}];list.forEach(x=>r.push(...parse(x.text,x.name)))}}
  catch(err){$('tot').textContent='No he podido leer ese archivo';return}
  use(r);e.target.value=''};
-$('paste').onclick=async()=>{let t;try{t=await navigator.clipboard.readText()}catch(err){$('tot').textContent='No me has dejado leer el portapapeles. Usa «Subir GPX o ZIP».';return}
- use(parse(t,'Ruta pegada'))};
+// la ruta se carga sola al abrir o volver a la página, si el navegador deja leer el portapapeles
+let last='';
+function load(t){if(!t||!t.includes('<gpx'))return false;if(t==last)return true;const r=parse(t,'Ruta pegada');if(!r.length)return false;last=t;use(r);return true}
+async function paste(asked){let t;try{t=await navigator.clipboard.readText()}catch(err){if(asked)$('tot').textContent='No me has dejado leer el portapapeles. Usa «Subir GPX o ZIP».';return}
+ if(!load(t)&&asked)$('tot').textContent='No hay ninguna ruta copiada'}
+$('paste').onclick=()=>paste(true);
+addEventListener('paste',e=>load(e.clipboardData.getData('text')));
+addEventListener('focus',()=>paste());
 try{const r=JSON.parse(localStorage.getItem('mapa')||'[]');if(r.length)show(r)}catch(e){}
+paste();
 </script></body></html>
