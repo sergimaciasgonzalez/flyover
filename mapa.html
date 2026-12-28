@@ -1,0 +1,36 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mapa de rutas</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>html,body{margin:0;height:100%;font:14px system-ui,sans-serif;background:#0d0f12;color:#fff}
+#map{height:100%}
+#panel{position:absolute;z-index:1000;left:8px;bottom:22px;max-width:calc(100% - 16px);max-height:45%;overflow:auto;background:rgba(13,15,18,.85);border-radius:12px;padding:10px 12px}
+#panel label{display:flex;align-items:center;gap:8px;margin:5px 0;cursor:pointer}
+#panel i{width:14px;height:14px;border-radius:4px;flex:none}
+#pick{display:inline-block;background:#fc5200;border-radius:9px;padding:8px 14px;font-weight:600;cursor:pointer}
+#gpx{display:none}#tot{margin:8px 0 2px;font-weight:600}
+summary{cursor:pointer;font-weight:600;margin-bottom:6px}</style></head><body>
+<div id="map"></div>
+<div id="panel"><details id="det" open><summary>Mis rutas</summary><label id="pick">Subir GPX<input type="file" id="gpx" accept=".gpx" multiple></label><div id="list"></div><div id="tot"></div></details></div>
+<script>
+const map=L.map('map',{zoomControl:false}).setView([40.2,-4],6),es='https://server.arcgisonline.com/ArcGIS/rest/services/';
+L.tileLayer(es+'World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'© Esri, Maxar'}).addTo(map);
+L.tileLayer(es+'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:19}).addTo(map);
+const COL=['#fc5200','#00e5ff','#ffe600','#ff3ea5','#7cff4f','#b58cff','#ff4040','#ffffff'],$=id=>document.getElementById(id),num=v=>v.toLocaleString('es-ES',{maximumFractionDigits:1});
+let layers=[];
+const km=p=>p.reduce((s,q,i)=>i?s+map.distance(p[i-1],q)/1000:0,0);
+function parse(text,file){const x=new DOMParser().parseFromString(text,'application/xml');
+ return [...x.getElementsByTagName('trk')].map(t=>{const pts=[...t.getElementsByTagName('trkpt')].map(p=>[+(+p.getAttribute('lat')).toFixed(5),+(+p.getAttribute('lon')).toFixed(5)]);
+  return {name:t.getElementsByTagName('name')[0]?.textContent||file,pts,km:km(pts)}}).filter(r=>r.pts.length>1)}
+function show(routes){layers.forEach(l=>l.remove());layers=[];$('list').textContent='';const all=[];
+ routes.forEach((r,i)=>{const c=COL[i%COL.length],g=L.layerGroup([L.polyline(r.pts,{color:'#000',weight:7,opacity:.6}),L.polyline(r.pts,{color:c,weight:4}).bindPopup(document.createTextNode(r.name+' · '+num(r.km)+' km'))]).addTo(map);
+  layers.push(g);all.push(...r.pts);
+  const l=document.createElement('label'),b=document.createElement('input'),d=document.createElement('i');b.type='checkbox';b.checked=true;d.style.background=c;
+  b.onchange=()=>b.checked?g.addTo(map):g.remove();l.append(b,d,r.name+' · '+num(r.km)+' km');$('list').append(l)});
+ $('tot').textContent=routes.length?routes.length+' rutas · '+num(routes.reduce((s,r)=>s+r.km,0))+' km':'';
+ if(all.length)map.fitBounds(all,{paddingTopLeft:[20,20],paddingBottomRight:[20,$('panel').offsetHeight+30]})}
+$('gpx').onchange=async e=>{const r=[];for(const f of e.target.files)r.push(...parse(await f.text(),f.name));
+ if(!r.length){$('tot').textContent='No he encontrado rutas en ese archivo';return}
+ show(r);try{localStorage.setItem('mapa',JSON.stringify(r))}catch(err){}};
+try{const r=JSON.parse(localStorage.getItem('mapa')||'[]');if(r.length)show(r)}catch(e){}
+</script></body></html>
