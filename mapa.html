@@ -7,11 +7,12 @@
 #panel{position:absolute;z-index:1000;left:8px;bottom:22px;max-width:calc(100% - 16px);max-height:45%;overflow:auto;background:rgba(13,15,18,.85);border-radius:12px;padding:10px 12px}
 #panel label{display:flex;align-items:center;gap:8px;margin:5px 0;cursor:pointer}
 #panel i{width:14px;height:14px;border-radius:4px;flex:none}
+#paste{border:0;color:#fff;font:600 14px system-ui,sans-serif;margin-right:6px;background:#2f74d6;border-radius:9px;padding:8px 14px;cursor:pointer}
 #pick{display:inline-block;background:#fc5200;border-radius:9px;padding:8px 14px;font-weight:600;cursor:pointer}
 #gpx{display:none}#tot{margin:8px 0 2px;font-weight:600}
 summary{cursor:pointer;font-weight:600;margin-bottom:6px}</style></head><body>
 <div id="map"></div>
-<div id="panel"><details id="det" open><summary>Mis rutas</summary><label id="pick">Subir GPX<input type="file" id="gpx" accept=".gpx" multiple></label><div id="list"></div><div id="tot"></div></details></div>
+<div id="panel"><details id="det" open><summary>Mis rutas</summary><button id="paste">📋 Pegar ruta</button><label id="pick">Subir GPX o ZIP<input type="file" id="gpx" accept=".gpx,.zip" multiple></label><div id="list"></div><div id="tot"></div></details></div>
 <script>
 const map=L.map('map',{zoomControl:false}).setView([40.2,-4],6),es='https://server.arcgisonline.com/ArcGIS/rest/services/';
 L.tileLayer(es+'World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'© Esri, Maxar'}).addTo(map);
@@ -29,8 +30,24 @@ function show(routes){layers.forEach(l=>l.remove());layers=[];$('list').textCont
   b.onchange=()=>b.checked?g.addTo(map):g.remove();l.append(b,d,r.name+' · '+num(r.km)+' km');$('list').append(l)});
  $('tot').textContent=routes.length?routes.length+' rutas · '+num(routes.reduce((s,r)=>s+r.km,0))+' km':'';
  if(all.length)map.fitBounds(all,{paddingTopLeft:[20,20],paddingBottomRight:[20,$('panel').offsetHeight+30]})}
-$('gpx').onchange=async e=>{const r=[];for(const f of e.target.files)r.push(...parse(await f.text(),f.name));
- if(!r.length){$('tot').textContent='No he encontrado rutas en ese archivo';return}
- show(r);try{localStorage.setItem('mapa',JSON.stringify(r))}catch(err){}};
+// GPX sueltos o dentro de un zip (como los que descarga la web de actividades)
+async function unzip(file){const buf=await file.arrayBuffer(),v=new DataView(buf),dec=new TextDecoder,out=[];
+ let e=buf.byteLength-22;while(e>=0&&v.getUint32(e,true)!==0x06054b50)e--;if(e<0)return out;
+ let p=v.getUint32(e+16,true);for(let i=0,n=v.getUint16(e+10,true);i<n;i++){
+  const method=v.getUint16(p+10,true),size=v.getUint32(p+20,true),nl=v.getUint16(p+28,true),local=v.getUint32(p+42,true),name=dec.decode(new Uint8Array(buf,p+46,nl));
+  p+=46+nl+v.getUint16(p+30,true)+v.getUint16(p+32,true);
+  if(!/\.gpx$/i.test(name)||(method!==0&&method!==8))continue;
+  const start=local+30+v.getUint16(local+26,true)+v.getUint16(local+28,true);let data=new Blob([new Uint8Array(buf,start,size)]);
+  if(method===8)data=await new Response(data.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
+  out.push({name,text:await data.text()})}
+ return out}
+function use(r){if(!r.length){$('tot').textContent='No he encontrado ninguna ruta';return}
+ show(r);try{localStorage.setItem('mapa',JSON.stringify(r))}catch(err){}}
+$('gpx').onchange=async e=>{const r=[];
+ try{for(const f of e.target.files){const list=/\.zip$/i.test(f.name)?await unzip(f):[{name:f.name,text:await f.text()}];list.forEach(x=>r.push(...parse(x.text,x.name)))}}
+ catch(err){$('tot').textContent='No he podido leer ese archivo';return}
+ use(r);e.target.value=''};
+$('paste').onclick=async()=>{let t;try{t=await navigator.clipboard.readText()}catch(err){$('tot').textContent='No me has dejado leer el portapapeles. Usa «Subir GPX o ZIP».';return}
+ use(parse(t,'Ruta pegada'))};
 try{const r=JSON.parse(localStorage.getItem('mapa')||'[]');if(r.length)show(r)}catch(e){}
 </script></body></html>
