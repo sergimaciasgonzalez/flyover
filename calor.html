@@ -1,0 +1,74 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mapa de calor</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>html,body{margin:0;height:100%;font:14px system-ui,sans-serif;background:#0d0f12;color:#fff}#map{height:100%}
+#panel{position:absolute;z-index:1000;left:8px;right:8px;bottom:22px;background:rgba(13,15,18,.85);border-radius:12px;padding:8px 10px}
+.row{display:flex;gap:6px;overflow-x:auto;margin:4px 0}button{flex:none;border:0;border-radius:9px;padding:7px 12px;color:#fff;background:#2b323b;font:600 13px system-ui,sans-serif;cursor:pointer}
+button.on{background:#fc5200}#paste{background:#2f74d6}#st{margin:4px 2px 0;font-size:12px;color:#c9d1cc}</style></head><body>
+<div id="map"></div>
+<div id="panel"><div class="row" id="sports"></div><div class="row" id="zones"></div><div class="row"><button id="paste">📋 Pegar rutas</button></div><div id="st">En «La web de Sergi», pestaña Mapa de calor, pulsa «Ver en satélite» y vuelve aquí a pegar.</div></div>
+<script>
+// Mapa de calor: código común a la web y a calor.html
+const Heat=(()=>{
+ function enc(pts){let a=0,b=0,o='';const n=v=>{v=v<0?~(v<<1):v<<1;while(v>=32){o+=String.fromCharCode((32|v&31)+63);v>>>=5}o+=String.fromCharCode(v+63)};
+  for(const [la,lo] of pts){const x=Math.round(la*1e5),y=Math.round(lo*1e5);n(x-a);n(y-b);a=x;b=y}return o}
+ function dec(s){const o=[];let i=0,a=0,b=0;const n=()=>{let r=0,h=0,c;do{c=s.charCodeAt(i++)-63;r|=(c&31)<<h;h+=5}while(c>=32);return r&1?~(r>>>1):r>>>1};
+  while(i<s.length){a+=n();b+=n();o.push([a/1e5,b/1e5])}return o}
+ // parte el trazo donde el GPS salta más de unos 2 km
+ function split(p){const out=[];let cur=[];for(const q of p){const l=cur[cur.length-1];if(l&&Math.hypot(q[0]-l[0],(q[1]-l[1])*Math.cos(q[0]*Math.PI/180))>.02){if(cur.length>1)out.push(cur);cur=[]}cur.push(q)}if(cur.length>1)out.push(cur);return out}
+ function create(el,color){
+  const map=L.map(el,{zoomControl:true,preferCanvas:true}).setView([40.2,-4],6);let routes=[];
+  const cv=document.createElement('canvas');cv.style.cssText='position:absolute;pointer-events:none;z-index:450';map.getPanes().overlayPane.appendChild(cv);
+  function draw(){const s=map.getSize(),r=Math.min(devicePixelRatio||1,2);if(!s.x||!s.y)return;cv.width=s.x*r;cv.height=s.y*r;cv.style.width=s.x+'px';cv.style.height=s.y+'px';
+   L.DomUtil.setPosition(cv,map.containerPointToLayerPoint([0,0]));const c=cv.getContext('2d');c.scale(r,r);c.globalCompositeOperation='lighter';c.lineJoin=c.lineCap='round';
+   const view=map.getBounds().pad(.1),w=Math.max(1.6,Math.min(4,map.getZoom()/3.5));c.lineWidth=w;c.strokeStyle=color||'rgb(150,48,8)';
+   for(const rt of routes){if(!view.intersects(rt.b))continue;c.beginPath();for(const seg of rt.segs){let last;seg.forEach((q,i)=>{const p=map.latLngToContainerPoint(q);if(!i){c.moveTo(p.x,p.y);last=p}else if(i==seg.length-1||Math.abs(p.x-last.x)+Math.abs(p.y-last.y)>1){c.lineTo(p.x,p.y);last=p}})}c.stroke()}}
+  map.on('moveend resize',draw);map.on('zoomstart',()=>cv.style.visibility='hidden');map.on('zoomend',()=>cv.style.visibility='');
+  // zonas: celdas de medio grado donde empiezan las rutas, con el nombre más repetido
+  function zones(){const z=new Map;for(const rt of routes){const q=rt.segs[0][0],k=Math.round(q[0]*2)+','+Math.round(q[1]*2);(z.get(k)||z.set(k,[]).get(k)).push(rt)}
+   return [...z.values()].sort((a,b)=>b.length-a.length).map(l=>{const c=new Map;l.forEach(r=>{const n=String(r.n||'').replace(/\s+(-\s+)?(Ciclismo|Carrera|Senderismo|Caminata|Trail|Running|Cycling|Hiking|Walking|Snowboard|Esquí|Natación|en ).*$/i,'').replace(/^(Ciclismo|Carrera|Senderismo|Caminata)$/i,'').trim();if(n)c.set(n,(c.get(n)||0)+1)});
+    const b=L.latLngBounds([]);l.forEach(r=>b.extend(r.b));return {name:[...c].sort((a,b)=>b[1]-a[1])[0]?.[0]||'Zona',count:l.length,bounds:b}})}
+  return {map,zones,
+   set(list){routes=list.map(a=>{const segs=split(dec(a.p||''));if(!segs.length)return null;const b=L.latLngBounds([]);segs.forEach(s=>s.forEach(q=>b.extend(q)));return {n:a.n,segs,b}}).filter(Boolean);map.invalidateSize();draw();return routes.length},
+   fit(b){map.invalidateSize();if(b)map.fitBounds(b,{padding:[20,20]});draw()}}}
+ // mapa de fondo propio: la web no puede cargar mapas de internet
+ let bl=null,bq=null;
+ const libs=()=>bq||(bq=new Promise((ok,no)=>{const add=(src,cb)=>{const s=document.createElement('script');s.src=src;s.onload=cb;s.onerror=()=>{bq=null;no()};document.head.append(s)};
+  const c=document.createElement('link');c.rel='stylesheet';c.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';document.head.append(c);
+  add('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',()=>add('base.js',ok))}));
+ function prepare(){if(bl)return bl;const geo=s=>{const p=dec(s);let a=90,b=180,c=-90,d=-180;for(const [y,x] of p){a=Math.min(a,y);c=Math.max(c,y);b=Math.min(b,x);d=Math.max(d,x)}return {p,a,b,c,d}};
+  return bl=Object.fromEntries(['land','water','rivers','roads','muni'].map(k=>[k,BASE[k].map(geo)]))}
+ function basemap(map){const data=prepare(),cv=document.createElement('canvas');cv.style.position='absolute';map.getPanes().tilePane.appendChild(cv);map.attributionControl.addAttribution('Natural Earth · IGN España');
+  function draw(){const s=map.getSize(),r=Math.min(devicePixelRatio||1,2);if(!s.x||!s.y)return;cv.width=s.x*r;cv.height=s.y*r;cv.style.width=s.x+'px';cv.style.height=s.y+'px';
+   L.DomUtil.setPosition(cv,map.containerPointToLayerPoint([0,0]));const c=cv.getContext('2d'),z=map.getZoom(),v=map.getBounds().pad(.05),S=v.getSouth(),N=v.getNorth(),W=v.getWest(),E=v.getEast();c.scale(r,r);c.lineJoin='round';
+   c.fillStyle='#0c1a26';c.fillRect(0,0,s.x,s.y);
+   const each=(list,fill,stroke,w)=>{c.beginPath();for(const g of list){if(g.c<S||g.a>N||g.d<W||g.b>E)continue;let l;g.p.forEach((q,i)=>{const p=map.latLngToContainerPoint(q);if(!i){c.moveTo(p.x,p.y);l=p}else if(i==g.p.length-1||Math.abs(p.x-l.x)+Math.abs(p.y-l.y)>1.5){c.lineTo(p.x,p.y);l=p}})}
+    if(fill){c.fillStyle=fill;c.fill()}if(stroke){c.strokeStyle=stroke;c.lineWidth=w;c.stroke()}};
+   each(data.land,'#1d231f','#4a6b80',1);each(data.water,'#0c1a26');if(z>=7)each(data.rivers,null,'#24465c',1.2);if(z>=9)each(data.muni,null,'#343c37',1);if(z>=6)each(data.roads,null,'#6d6a58',z>=11?2:1);
+   c.font='12px system-ui,sans-serif';c.textAlign='center';c.lineWidth=3;c.strokeStyle='#0d0f12';c.fillStyle='#c9d1cc';const used=[],max=z<6?1:z<8?2:z<10?3:4;
+   for(const [n,la,lo,rk] of BASE.places){if(rk>max||(z<10&&rk==4)||la<S||la>N||lo<W||lo>E)continue;const p=map.latLngToContainerPoint([la,lo]),w=c.measureText(n).width/2+4;
+    if(used.some(u=>Math.abs(u.x-p.x)<u.w+w&&Math.abs(u.y-p.y)<16))continue;used.push({x:p.x,y:p.y,w});c.strokeText(n,p.x,p.y);c.fillText(n,p.x,p.y)}}
+  map.on('moveend resize',draw);map.on('zoomstart',()=>cv.style.visibility='hidden');map.on('zoomend',()=>cv.style.visibility='');draw()}
+ // recorrido de una actividad
+ function track(el,p){const map=L.map(el,{preferCanvas:true,zoomSnap:.25,scrollWheelZoom:true}),segs=split(dec(p));if(!segs.length)return;
+  const b=L.latLngBounds(segs.flat());map.fitBounds(b,{padding:[20,20]});basemap(map);
+  L.polyline(segs,{color:'#000',weight:7,opacity:.5}).addTo(map);L.polyline(segs,{color:'#fc5200',weight:4}).addTo(map);
+  const a=segs[0][0],z=segs[segs.length-1].at(-1);[[a,'#1a9e5c'],[z,'#d62f2f']].forEach(([q,c])=>L.circleMarker(q,{radius:6,color:'#fff',weight:2,fillColor:c,fillOpacity:1}).addTo(map));
+  setTimeout(()=>{map.invalidateSize();map.fitBounds(b,{padding:[20,20]})},80)}
+ return {enc,dec,create,libs,basemap,track}})();
+
+const $=id=>document.getElementById(id),SPORTS={run:'🏃 Correr',bike:'🚴 Bici',swim:'🏊 Natación',hike:'🥾 Montaña',snow:'🏂 Nieve',other:'💪 Otros'};
+const heat=Heat.create('map','rgb(255,72,0)'),es='https://server.arcgisonline.com/ArcGIS/rest/services/';
+L.tileLayer(es+'World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'© Esri, Maxar'}).addTo(heat.map);
+L.tileLayer(es+'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:19}).addTo(heat.map);
+let acts=[],sport='',zones=[];
+function render(){const list=acts.filter(a=>!sport||a.s==sport);heat.set(list);zones=heat.zones();
+ $('sports').innerHTML='';[['','Todo'],...Object.entries(SPORTS).filter(([k])=>acts.some(a=>a.s==k))].forEach(([k,v])=>{const b=document.createElement('button');b.textContent=v;b.className=sport==k?'on':'';b.onclick=()=>{sport=k;render()};$('sports').append(b)});
+ $('zones').innerHTML='';zones.slice(0,6).forEach(z=>{const b=document.createElement('button');b.textContent=z.name+' ('+z.count+')';b.onclick=()=>heat.fit(z.bounds);$('zones').append(b)});
+ $('st').textContent=list.length+' actividades';if(zones.length)heat.fit(zones[0].bounds)}
+$('paste').onclick=async()=>{let d;try{d=JSON.parse(await navigator.clipboard.readText())}catch(e){d=null}
+ if(!d||!d.heat||!Array.isArray(d.acts)){$('st').textContent='No hay rutas en el portapapeles (o no me has dejado leerlo). Vuelve a pulsar «Ver en satélite» en tu web.';return}
+ acts=d.acts;sport='';render();try{localStorage.setItem('calor',JSON.stringify(acts))}catch(e){}};
+try{acts=JSON.parse(localStorage.getItem('calor')||'[]');if(acts.length)render()}catch(e){}
+</script></body></html>
