@@ -17,20 +17,29 @@ const Heat=(()=>{
   while(i<s.length){a+=n();b+=n();o.push([a/1e5,b/1e5])}return o}
  // parte el trazo donde el GPS salta más de unos 2 km
  function split(p){const out=[];let cur=[];for(const q of p){const l=cur[cur.length-1];if(l&&Math.hypot(q[0]-l[0],(q[1]-l[1])*Math.cos(q[0]*Math.PI/180))>.02){if(cur.length>1)out.push(cur);cur=[]}cur.push(q)}if(cur.length>1)out.push(cur);return out}
+ function layer(map,pane,z,paint){const cv=document.createElement('canvas');cv.className='leaflet-zoom-animated';cv.style.cssText='position:absolute;left:0;top:0;pointer-events:none;transform-origin:0 0';if(z)cv.style.zIndex=z;pane.appendChild(cv);let tl,zoom;
+  function draw(){const s=map.getSize();if(!s.x||!s.y)return;const pad=s.multiplyBy(.35).round(),size=s.add(pad.multiplyBy(2)),r=Math.min(devicePixelRatio||1,1.5),corner=L.point(-pad.x,-pad.y);
+   zoom=map.getZoom();tl=map.containerPointToLatLng(corner);cv.width=size.x*r;cv.height=size.y*r;cv.style.width=size.x+'px';cv.style.height=size.y+'px';L.DomUtil.setPosition(cv,map.containerPointToLayerPoint(corner));
+   const c=cv.getContext('2d');c.scale(r,r);c.lineJoin=c.lineCap='round';const o=map.project(tl,zoom),k=Math.pow(2,zoom);
+   paint(c,{size,bounds:L.latLngBounds(tl,map.containerPointToLatLng(s.add(pad))),zoom,x:q=>q.x*k-o.x,y:q=>q.y*k-o.y})}
+  map.on('zoomanim',e=>{if(tl)L.DomUtil.setTransform(cv,map._latLngToNewLayerPoint(tl,e.zoom,e.center),map.getZoomScale(e.zoom,zoom))});
+  map.on('zoom',()=>{if(tl&&!map._animatingZoom)L.DomUtil.setTransform(cv,map.latLngToLayerPoint(tl),map.getZoomScale(map.getZoom(),zoom))});
+  map.on('moveend resize',draw);return draw}
+ // trazo suavizado: curvas por los puntos medios, saltando los que caen a menos de 2 px
+ function trace(c,pts,v){let lx=v.x(pts[0]),ly=v.y(pts[0]),px=lx,py=ly;c.moveTo(lx,ly);
+  for(let i=1;i<pts.length;i++){const x=v.x(pts[i]),y=v.y(pts[i]);if(i<pts.length-1&&Math.abs(x-px)+Math.abs(y-py)<2)continue;c.quadraticCurveTo(px,py,(px+x)/2,(py+y)/2);px=x;py=y}
+  c.lineTo(px,py)}
+ const world=(map,q)=>map.project(q,0),smooth={zoomSnap:.25,zoomDelta:.5,wheelPxPerZoomLevel:100};
  function create(el,color){
-  const map=L.map(el,{zoomControl:true,preferCanvas:true}).setView([40.2,-4],6);let routes=[];
-  const cv=document.createElement('canvas');cv.style.cssText='position:absolute;pointer-events:none;z-index:450';map.getPanes().overlayPane.appendChild(cv);
-  function draw(){const s=map.getSize(),r=Math.min(devicePixelRatio||1,2);if(!s.x||!s.y)return;cv.width=s.x*r;cv.height=s.y*r;cv.style.width=s.x+'px';cv.style.height=s.y+'px';
-   L.DomUtil.setPosition(cv,map.containerPointToLayerPoint([0,0]));const c=cv.getContext('2d');c.scale(r,r);c.lineJoin=c.lineCap='round';
-   const view=map.getBounds().pad(.1),w=Math.max(2.6,Math.min(5,map.getZoom()/2.8));c.lineWidth=w;c.strokeStyle=color||'rgba(252,82,0,.65)';
-   for(const rt of routes){if(!view.intersects(rt.b))continue;c.beginPath();for(const seg of rt.segs){let last;seg.forEach((q,i)=>{const p=map.latLngToContainerPoint(q);if(!i){c.moveTo(p.x,p.y);last=p}else if(i==seg.length-1||Math.abs(p.x-last.x)+Math.abs(p.y-last.y)>1){c.lineTo(p.x,p.y);last=p}})}c.stroke()}}
-  map.on('moveend resize',draw);map.on('zoomstart',()=>cv.style.visibility='hidden');map.on('zoomend',()=>cv.style.visibility='');
+  const map=L.map(el,{preferCanvas:true,...smooth}).setView([40.2,-4],6);let routes=[];
+  const draw=layer(map,map.getPanes().overlayPane,450,(c,v)=>{c.strokeStyle=color||'rgba(252,82,0,.65)';c.lineWidth=Math.max(1.1,Math.min(2.4,v.zoom/6));
+   for(const rt of routes){if(!v.bounds.intersects(rt.b))continue;c.beginPath();for(const seg of rt.w)trace(c,seg,v);c.stroke()}});
   // zonas: celdas de medio grado donde empiezan las rutas, con el nombre más repetido
   function zones(){const z=new Map;for(const rt of routes){const q=rt.segs[0][0],k=Math.round(q[0]*2)+','+Math.round(q[1]*2);(z.get(k)||z.set(k,[]).get(k)).push(rt)}
    return [...z.values()].sort((a,b)=>b.length-a.length).map(l=>{const c=new Map;l.forEach(r=>{const n=String(r.n||'').replace(/\s+(-\s+)?(Ciclismo|Carrera|Senderismo|Caminata|Trail|Running|Cycling|Hiking|Walking|Snowboard|Esquí|Natación|en ).*$/i,'').replace(/^(Ciclismo|Carrera|Senderismo|Caminata)$/i,'').trim();if(n)c.set(n,(c.get(n)||0)+1)});
     const b=L.latLngBounds([]);l.forEach(r=>b.extend(r.b));return {name:[...c].sort((a,b)=>b[1]-a[1])[0]?.[0]||'Zona',count:l.length,bounds:b}})}
   return {map,zones,
-   set(list){routes=list.map(a=>{const segs=split(dec(a.p||''));if(!segs.length)return null;const b=L.latLngBounds([]);segs.forEach(s=>s.forEach(q=>b.extend(q)));return {n:a.n,segs,b}}).filter(Boolean);map.invalidateSize();draw();return routes.length},
+   set(list){routes=list.map(a=>{const segs=split(dec(a.p||''));if(!segs.length)return null;const b=L.latLngBounds([]);segs.forEach(s=>s.forEach(q=>b.extend(q)));return {n:a.n,segs,b,w:segs.map(s=>s.map(q=>world(map,q)))}}).filter(Boolean);map.invalidateSize();draw();return routes.length},
    fit(b){map.invalidateSize();if(b)map.fitBounds(b,{padding:[20,20]});draw()}}}
  // mapa de fondo propio: la web no puede cargar mapas de internet
  let bl=null,bq=null;
@@ -39,19 +48,18 @@ const Heat=(()=>{
   add('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',()=>add('base.js',ok))}));
  function prepare(){if(bl)return bl;const geo=s=>{const p=dec(s);let a=90,b=180,c=-90,d=-180;for(const [y,x] of p){a=Math.min(a,y);c=Math.max(c,y);b=Math.min(b,x);d=Math.max(d,x)}return {p,a,b,c,d}};
   return bl=Object.fromEntries(['land','water','rivers','roads','muni'].map(k=>[k,BASE[k].map(geo)]))}
- function basemap(map){const data=prepare(),cv=document.createElement('canvas');cv.style.position='absolute';map.getPanes().tilePane.appendChild(cv);map.attributionControl.addAttribution('Natural Earth · IGN España');
-  function draw(){const s=map.getSize(),r=Math.min(devicePixelRatio||1,2);if(!s.x||!s.y)return;cv.width=s.x*r;cv.height=s.y*r;cv.style.width=s.x+'px';cv.style.height=s.y+'px';
-   L.DomUtil.setPosition(cv,map.containerPointToLayerPoint([0,0]));const c=cv.getContext('2d'),z=map.getZoom(),v=map.getBounds().pad(.05),S=v.getSouth(),N=v.getNorth(),W=v.getWest(),E=v.getEast();c.scale(r,r);c.lineJoin='round';
-   c.fillStyle='#0c1a26';c.fillRect(0,0,s.x,s.y);
-   const each=(list,fill,stroke,w)=>{c.beginPath();for(const g of list){if(g.c<S||g.a>N||g.d<W||g.b>E)continue;let l;g.p.forEach((q,i)=>{const p=map.latLngToContainerPoint(q);if(!i){c.moveTo(p.x,p.y);l=p}else if(i==g.p.length-1||Math.abs(p.x-l.x)+Math.abs(p.y-l.y)>1.5){c.lineTo(p.x,p.y);l=p}})}
+ function basemap(map){const data=prepare();map.attributionControl.addAttribution('Natural Earth · IGN España');
+  const draw=layer(map,map.getPanes().tilePane,0,(c,v)=>{const z=v.zoom,S=v.bounds.getSouth(),N=v.bounds.getNorth(),W=v.bounds.getWest(),E=v.bounds.getEast();
+   c.fillStyle='#0c1a26';c.fillRect(0,0,v.size.x,v.size.y);
+   const each=(list,fill,stroke,w)=>{c.beginPath();for(const g of list){if(g.c<S||g.a>N||g.d<W||g.b>E)continue;g.w=g.w||g.p.map(q=>world(map,q));let lx,ly;g.w.forEach((q,i)=>{const x=v.x(q),y=v.y(q);if(!i){c.moveTo(x,y);lx=x;ly=y}else if(i==g.w.length-1||Math.abs(x-lx)+Math.abs(y-ly)>2){c.lineTo(x,y);lx=x;ly=y}})}
     if(fill){c.fillStyle=fill;c.fill()}if(stroke){c.strokeStyle=stroke;c.lineWidth=w;c.stroke()}};
    each(data.land,'#1d231f','#4a6b80',1);each(data.water,'#0c1a26');if(z>=7)each(data.rivers,null,'#24465c',1.2);if(z>=9)each(data.muni,null,'#343c37',1);if(z>=6)each(data.roads,null,'#6d6a58',z>=11?2:1);
    c.font='12px system-ui,sans-serif';c.textAlign='center';c.lineWidth=3;c.strokeStyle='#0d0f12';c.fillStyle='#c9d1cc';const used=[],max=z<6?1:z<8?2:z<10?3:4;
-   for(const [n,la,lo,rk] of BASE.places){if(rk>max||(z<10&&rk==4)||la<S||la>N||lo<W||lo>E)continue;const p=map.latLngToContainerPoint([la,lo]),w=c.measureText(n).width/2+4;
-    if(used.some(u=>Math.abs(u.x-p.x)<u.w+w&&Math.abs(u.y-p.y)<16))continue;used.push({x:p.x,y:p.y,w});c.strokeText(n,p.x,p.y);c.fillText(n,p.x,p.y)}}
-  map.on('moveend resize',draw);map.on('zoomstart',()=>cv.style.visibility='hidden');map.on('zoomend',()=>cv.style.visibility='');draw()}
+   for(const [n,la,lo,rk] of BASE.places){if(rk>max||(z<10&&rk==4)||la<S||la>N||lo<W||lo>E)continue;const q=world(map,[la,lo]),x=v.x(q),y=v.y(q),w=c.measureText(n).width/2+4;
+    if(used.some(u=>Math.abs(u.x-x)<u.w+w&&Math.abs(u.y-y)<16))continue;used.push({x,y,w});c.strokeText(n,x,y);c.fillText(n,x,y)}});
+  draw()}
  // recorrido de una actividad
- function track(el,p){const map=L.map(el,{preferCanvas:true,zoomSnap:.25,scrollWheelZoom:true}),segs=split(dec(p));if(!segs.length)return;
+ function track(el,p){const map=L.map(el,{preferCanvas:true,...smooth}),segs=split(dec(p));if(!segs.length)return;
   const b=L.latLngBounds(segs.flat());map.fitBounds(b,{padding:[20,20]});basemap(map);
   L.polyline(segs,{color:'#000',weight:7,opacity:.5}).addTo(map);L.polyline(segs,{color:'#fc5200',weight:4}).addTo(map);
   const a=segs[0][0],z=segs[segs.length-1].at(-1);[[a,'#1a9e5c'],[z,'#d62f2f']].forEach(([q,c])=>L.circleMarker(q,{radius:6,color:'#fff',weight:2,fillColor:c,fillOpacity:1}).addTo(map));
